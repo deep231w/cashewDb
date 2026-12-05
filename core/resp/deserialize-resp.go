@@ -2,6 +2,7 @@ package resp
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -24,6 +25,11 @@ DATA TYPES STARTS WITH:-
 		deserialized data:  *2\r\n$3\r\nlsl\r\n$2\r\nls\r\n
 		after serialize: ["lsl","ls"]
 */
+var errInvalidSimpleString = errors.New("invalid simple string")
+var errInvalidBulkString = errors.New("invlaid bulk string")
+var errInvalidErrors = errors.New("invlaid simple errors")
+var errInvalidIntegers = errors.New("invalid integers")
+var errInvalidArrays = errors.New("invalid arrays")
 
 type RespDeserializer struct{}
 
@@ -36,73 +42,103 @@ func (rd RespDeserializer) DeserializeData(data []byte) (*RespDataType, error) {
 	var err error
 	switch data[0] {
 	case SIMPLESTRING:
+		result, _, err = rd.SimpleString(data,0)
 	case ERRORS:
+		result, _, err = rd.SimpleErrors(data,0)
 	case INTEGERS:
+		result, _, err = rd.Integers(data,0)
 	case BULKSTRINGS:
 		result, _, err = rd.BulkString(data, 0)
 	case ARRAYS:
 		result, _, err = rd.Arrays(data, 0)
 	case NULL:
+
 	}
+
 	return result, err
 }
 
 func (rd RespDeserializer) SimpleString(data []byte, start int) (*RespDataType, int, error) {
-	return nil, -1, nil
+	if data[start] != SIMPLESTRING{
+		return nil,-1,errInvalidSimpleString
+	}
+	crlfIdx:= bytes.Index(data[start:], []byte("\r\n"))
+	
+	return &RespDataType{Value: string(data[1:crlfIdx]), Type: SIMPLESTRING}, start+crlfIdx+2, nil
 }
 
 func (rd RespDeserializer) SimpleErrors(data []byte, start int) (*RespDataType, int, error) {
-	return nil, -1, nil
+	if data[start] != ERRORS {
+		return nil, -1, errInvalidErrors
+	}
+	clrfIdx:= bytes.Index(data[start:], []byte("\r\n"))
+
+	return &RespDataType{Value: string(data[start+1:clrfIdx]), Type: ERRORS}, start+clrfIdx+2, nil
 }
 
 func (rd RespDeserializer) Integers(data []byte, start int) (*RespDataType, int, error) {
-	return nil, -1, nil
+	if data[start] != INTEGERS {
+		return  nil, -1, errInvalidIntegers
+	}
+	fmt.Printf("data in integers is: %q, start is : %d\n", string(data), start)
+	crlfIdx:= bytes.Index(data, []byte("\r\n"))
+
+	return &RespDataType{Value: data[start:crlfIdx]}, start+crlfIdx+2, nil
 }
 
 // $<length>\r\n<element>\r\n
 func (rd RespDeserializer) BulkString(data []byte, start int) (*RespDataType, int, error) {
-	// fmt.Println("inside string deser-----------------")
-	// fmt.Printf("data in bulk string : %q\n", data)
-	if data[0] != BULKSTRINGS {
+	fmt.Printf("inside bulkstring: %q\n", data[start:])
+
+	if data[start] != BULKSTRINGS {
 		fmt.Println("Error 1 in string type check $ missing!!")
+		return nil, -1, errInvalidBulkString
 	}
 
-	crlfIdx := bytes.Index(data, []byte("\r\n"))
-
-	lengthOfelement, err := strconv.Atoi(string(data[1:crlfIdx]))
+	crlfIdx := bytes.Index(data[start:], []byte("\r\n"))
+	fmt.Println("clrfidx- ", crlfIdx)
+	lengthOfelement, err := strconv.Atoi(string(data[start+1:crlfIdx+start]))
 
 	if err != nil {
-		log.Println("error during convert ,  in bulkstring !!")
+		log.Printf("error during convert ,  in bulkstring !! , data : %q ,crlfidx : %v , lengthofElement : %v\n", data,crlfIdx,lengthOfelement)
+		return nil, -1, errInvalidBulkString
 	}
-	pos := crlfIdx + 2
-	// fmt.Printf("length of str in bulkstrng: %d and pos is : %d & newlineidx is : %d\n", lengthOfelement, pos, crlfIdx)
-	tempData := data[pos : pos+lengthOfelement]
 
-	// fmt.Printf("temp data in bulkstring : %q\n", tempData)
+	pos := start+crlfIdx + 2
+	fmt.Println("pos and crlfdx and lengthofarr is", pos, crlfIdx, lengthOfelement)
+	tempData := data[pos : pos+lengthOfelement+1]
 
-	return &RespDataType{Value: string(tempData), Type: BULKSTRINGS}, lengthOfelement + pos + 2, nil
+
+	return &RespDataType{Value: string(tempData), Type: BULKSTRINGS}, lengthOfelement + pos +2, nil
 }
+
+//*2\r\n*3\r\n:1\r\n:2\r\n:3\r\n*2\r\n+Hello\r\n-World\r\n
 
 // *<length-of-array(int)>\r\nelement1...elementN\r\n
 func (rd RespDeserializer) Arrays(data []byte, start int) (*RespDataType, int, error) {
-	// fmt.Println("inside array deser----------------")
+	if data[start] != ARRAYS {
+		return nil, -1, errInvalidArrays
+	}	
+	fmt.Println("inside array deser----------------")
+		fmt.Printf("Data is : %v\n",string(data))
 	crlfIdx := bytes.Index(data, []byte("\r\n"))
-	// fmt.Println("crlfidx: ", crlfIdx)
 	if crlfIdx == -1 {
 		fmt.Println("MIssing in clrf \\r\\n ")
 	}
+		fmt.Println("crlfidx: ", crlfIdx)
+
 	lengthOfarr, err := strconv.Atoi(string(data[1:crlfIdx]))
 	if err != nil {
 		log.Println("Error during convert : ", err)
 	}
-	// fmt.Printf("len of arr : %d\n", lengthOfarr)
+	fmt.Printf("len of arr : %d\n", lengthOfarr)
 
 	result := make([]*RespDataType, lengthOfarr)
 
 	deserialesedFuncs := map[byte]func([]byte, int) (*RespDataType, int, error){
 		SIMPLESTRING: rd.SimpleString,
 		ERRORS:       rd.SimpleErrors,
-		INTEGERS:     rd.BulkString,
+		INTEGERS:     rd.Integers,
 		BULKSTRINGS:  rd.BulkString,
 		ARRAYS:       rd.Arrays,
 	}
@@ -112,31 +148,33 @@ func (rd RespDeserializer) Arrays(data []byte, start int) (*RespDataType, int, e
 	for arrIdx < lengthOfarr {
 		deserialiseFunc, ok := deserialesedFuncs[data[pos]]
 		if !ok {
-			// fmt.Println("Error: not found data type")
-			return nil, -1, fmt.Errorf("Not found data type %c \n", data[pos])
+			fmt.Printf("Error: not found data type pos is , %q\n", string(data[pos]))
+
+			return nil, -1, fmt.Errorf("Not found data type %v \n", string(data[pos]))
 		}
+		fmt.Printf("old data : = %q , and pos is : %d\n", data, pos )
 
-		// fmt.Printf("old data : = %q , and pos is : %d\n", data, pos )
 		newData := data[pos:]
-		// fmt.Printf("new data extrcted: = %q\n", newData)
+		fmt.Printf("new data extrcted: = %q\n", newData)
 
-		res, next, err := deserialiseFunc(newData, pos)
+		res, next, err := deserialiseFunc(data, pos)
 		if err != nil {
-			// fmt.Println("Error: err in calling deserialise func ")
+			fmt.Println("Error: err in calling deserialise func ")
+
 			return nil, -1, err
 		}
 		// fmt.Printf("res is : %+v, %q\n", res, res.Value.([]byte))
+
 		result[arrIdx] = res
-		pos += next
-		// fmt.Println("after it pos is : ---", pos)
+		pos = next
+		fmt.Println("after it pos is : ---", pos)
+
 		arrIdx++
 	}
 
-	// fmt.Printf("final result: %q\n", result)
 	for i, item := range result {
 		fmt.Printf("[%d] Type: %c | Value: %q | Go Type: %T\n",
 			i, item.Type, item.Value, item.Value)
 	}
-	// fmt.Println("data in array deserializer :=" ,string(data))
 	return &RespDataType{Value: result, Type: ARRAYS}, -1, nil
 }
