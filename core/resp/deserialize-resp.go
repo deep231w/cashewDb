@@ -64,7 +64,7 @@ func (rd RespDeserializer) SimpleString(data []byte, start int) (*RespDataType, 
 	}
 	crlfIdx:= bytes.Index(data[start:], []byte("\r\n"))
 	
-	return &RespDataType{Value: string(data[1:crlfIdx]), Type: SIMPLESTRING}, start+crlfIdx+2, nil
+	return &RespDataType{Value: string(data[start+1:start+crlfIdx]), Type: SIMPLESTRING}, start+crlfIdx+2, nil
 }
 
 func (rd RespDeserializer) SimpleErrors(data []byte, start int) (*RespDataType, int, error) {
@@ -73,7 +73,7 @@ func (rd RespDeserializer) SimpleErrors(data []byte, start int) (*RespDataType, 
 	}
 	clrfIdx:= bytes.Index(data[start:], []byte("\r\n"))
 
-	return &RespDataType{Value: string(data[start+1:clrfIdx]), Type: ERRORS}, start+clrfIdx+2, nil
+	return &RespDataType{Value: string(data[start+1:clrfIdx+start]), Type: ERRORS}, start+clrfIdx+2, nil
 }
 
 func (rd RespDeserializer) Integers(data []byte, start int) (*RespDataType, int, error) {
@@ -81,9 +81,13 @@ func (rd RespDeserializer) Integers(data []byte, start int) (*RespDataType, int,
 		return  nil, -1, errInvalidIntegers
 	}
 	fmt.Printf("data in integers is: %q, start is : %d\n", string(data), start)
-	crlfIdx:= bytes.Index(data, []byte("\r\n"))
-
-	return &RespDataType{Value: data[start:crlfIdx]}, start+crlfIdx+2, nil
+	crlfIdx:= bytes.Index(data[start:], []byte("\r\n"))
+	actualInteger, err := strconv.Atoi(string(data[start+1:crlfIdx+start]))
+	if err != nil {
+		log.Printf("error during converting to string in Integers deserializer !!\n")
+		return  nil, start+crlfIdx+2, nil
+	}
+	return &RespDataType{Value: actualInteger, Type: INTEGERS}, start+crlfIdx+2, nil
 }
 
 // $<length>\r\n<element>\r\n
@@ -98,21 +102,25 @@ func (rd RespDeserializer) BulkString(data []byte, start int) (*RespDataType, in
 	crlfIdx := bytes.Index(data[start:], []byte("\r\n"))
 	fmt.Println("clrfidx- ", crlfIdx)
 	lengthOfelement, err := strconv.Atoi(string(data[start+1:crlfIdx+start]))
-
+	if lengthOfelement <= 0 {
+		return &RespDataType{Value: "",Type: BULKSTRINGS}, start+1+2+2 , nil
+	} 
 	if err != nil {
 		log.Printf("error during convert ,  in bulkstring !! , data : %q ,crlfidx : %v , lengthofElement : %v\n", data,crlfIdx,lengthOfelement)
 		return nil, -1, errInvalidBulkString
-	}
+	} 
 
 	pos := start+crlfIdx + 2
 	fmt.Println("pos and crlfdx and lengthofarr is", pos, crlfIdx, lengthOfelement)
-	tempData := data[pos : pos+lengthOfelement+1]
+	tempData := data[pos : pos+lengthOfelement]
 
 
 	return &RespDataType{Value: string(tempData), Type: BULKSTRINGS}, lengthOfelement + pos +2, nil
 }
 
 //*2\r\n*3\r\n:1\r\n:2\r\n:3\r\n*2\r\n+Hello\r\n-World\r\n
+
+//nested array example := *2\r\n*3\r\n:1\r\n:2\r\n:3\r\n*2\r\n+Hello\r\n-World\r\n
 
 // *<length-of-array(int)>\r\nelement1...elementN\r\n
 func (rd RespDeserializer) Arrays(data []byte, start int) (*RespDataType, int, error) {
@@ -121,13 +129,13 @@ func (rd RespDeserializer) Arrays(data []byte, start int) (*RespDataType, int, e
 	}	
 	fmt.Println("inside array deser----------------")
 		fmt.Printf("Data is : %v\n",string(data))
-	crlfIdx := bytes.Index(data, []byte("\r\n"))
+	crlfIdx := bytes.Index(data[start:], []byte("\r\n"))
 	if crlfIdx == -1 {
 		fmt.Println("MIssing in clrf \\r\\n ")
 	}
 		fmt.Println("crlfidx: ", crlfIdx)
 
-	lengthOfarr, err := strconv.Atoi(string(data[1:crlfIdx]))
+	lengthOfarr, err := strconv.Atoi(string(data[start+1:crlfIdx+start]))
 	if err != nil {
 		log.Println("Error during convert : ", err)
 	}
@@ -143,7 +151,7 @@ func (rd RespDeserializer) Arrays(data []byte, start int) (*RespDataType, int, e
 		ARRAYS:       rd.Arrays,
 	}
 
-	pos := crlfIdx + 2
+	pos := start+crlfIdx + 2
 	arrIdx := 0
 	for arrIdx < lengthOfarr {
 		deserialiseFunc, ok := deserialesedFuncs[data[pos]]
@@ -176,5 +184,5 @@ func (rd RespDeserializer) Arrays(data []byte, start int) (*RespDataType, int, e
 		fmt.Printf("[%d] Type: %c | Value: %q | Go Type: %T\n",
 			i, item.Type, item.Value, item.Value)
 	}
-	return &RespDataType{Value: result, Type: ARRAYS}, -1, nil
+	return &RespDataType{Value: result, Type: ARRAYS}, pos, nil
 }

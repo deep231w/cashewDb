@@ -75,7 +75,7 @@ func TestDeserializer(t *testing.T) {
 		if !reflect.DeepEqual(expectedResult[i].Data, res.Value) {
 			fmt.Printf("type of res.value is : %T\n", res.Value)
 			printRespValue(expectedResult[i].Data, "expected data")
-			printRespValue(res.Value, "res.value")
+			printRespValue(res.Value, "actual data")
 			t.Fatalf("For input %v, expected %+v, got %+v", v.Data, expectedResult[i].Data, res.Value)
 		}
 
@@ -86,9 +86,19 @@ func TestDeserializer(t *testing.T) {
 }
 
 func printRespValue(value interface{}, ctx string) {
+	fmt.Println("ctx: ", ctx)
     switch v := value.(type) {
     case []*RespDataType:
         for i, item := range v {
+			if item.Type == ARRAYS {
+				fmt.Println("inside nested ")
+				nestedArr:= item.Value.([]*RespDataType)
+				for idx, nestedItem := range nestedArr {
+					fmt.Println("inside nested arr, index: ", idx)
+					printRespValue(nestedItem, "in NestedArr")
+				}
+				continue;
+			}
             fmt.Printf("ctx :%s , [%d] %+v\n",ctx, i, *item)
         }
     case *RespDataType:
